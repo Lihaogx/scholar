@@ -1,0 +1,41 @@
+.scholar-ranks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: .4em;
+  row-gap: .25em;
+  max-inline-size: 100%;
+  margin-inline-start: .45em;
+  vertical-align: baseline;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.scholar-ranks--article { display: flex; margin: .4rem 0 .65rem; }
+.scholar-ranks > a.scholar-ranks__label {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 0 .4em;
+  border: 1px solid #7498d3;
+  background: #c1d5ff;
+  color: #000 !important;
+  font: inherit;
+  font-weight: 700 !important;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.scholar-ranks > a.scholar-ranks__label[data-catalog="cas"] {
+  background: #afe2c7;
+  border-color: #68a789;
+}
+.scholar-ranks > a.scholar-ranks__label[data-catalog="jif"] {
+  background: #dbc8f4;
+  border-color: #a387c4;
+}
+.scholar-ranks > a.scholar-ranks__label[data-catalog^="cssci"],
+.scholar-ranks > a.scholar-ranks__label[data-catalog="pku"],
+.scholar-ranks > a.scholar-ranks__label[data-catalog="cscd"] {
+  background: #f5d599;
+  border-color: #c29549;
+}
+.scholar-ranks__label:focus-visible { outline: 2px solid currentColor; }

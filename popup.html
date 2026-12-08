@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Scholar 期刊会议等级</title>
+<style>
+  body { min-width: 180px; margin: 12px; color: #263455; font: 13px/1.5 system-ui; }
+  button { width: 100%; padding: 7px 12px; border: 1px solid #a6c1ef; background: #edf4ff; color: #184483; border-radius: 5px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .65; cursor: progress; }
+  #status { margin: 7px 0 0; color: #465674; }
+  #status:empty { margin: 0; }
+</style>
+<button type="button" id="update">更新库</button>
+<p id="status" role="status"></p>
+<script src="popup.js"></script>
+</html>
