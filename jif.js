@@ -45,11 +45,16 @@
 
   function toPlainText(cell) {
     const entities = { amp: '&', nbsp: ' ', lt: '<', gt: '>', quot: '"', apos: "'" };
-    return cell.replace(/<[^>]*>/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, key) => {
-      if (key[0] !== '#') return entities[key] ?? entity;
-      const number = key[1].toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1));
-      return number <= 0x10FFFF ? String.fromCodePoint(number) : entity;
-    }).trim();
+    return cell
+      .replace(/<\/?(?:p|div|br|li|tr|h[1-6])\b[^>]*>/gi, ' ')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, key) => {
+        if (key[0] !== '#') return entities[key.toLowerCase()] ?? entity;
+        const number = key[1].toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+        return number <= 0x10FFFF ? String.fromCodePoint(number) : entity;
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   function titleKey(value) {
@@ -106,9 +111,46 @@
     };
   }
 
+  function versionText(snapshot) {
+    return 'JCR ' + (snapshot.year + 1) + ' 版 · ' + snapshot.year + ' 年指标';
+  }
+
+  function compareSnapshots(a, b) {
+    const validA = Boolean(a?.rows?.length && Number.isFinite(a.year));
+    const validB = Boolean(b?.rows?.length && Number.isFinite(b.year));
+    if (!validA && !validB) return 0;
+    if (!validA) return -1;
+    if (!validB) return 1;
+    if (a.year !== b.year) return a.year - b.year;
+    const revA = String(a.correctionRevision || '');
+    const revB = String(b.correctionRevision || '');
+    if (revA !== revB) return revA > revB ? 1 : -1;
+    const corrA = Number(a.correctedCount || 0);
+    const corrB = Number(b.correctedCount || 0);
+    if (corrA !== corrB) return corrA - corrB;
+    const fetchedA = Number(a.fetchedAt || 0);
+    const fetchedB = Number(b.fetchedAt || 0);
+    if (fetchedA !== fetchedB) return fetchedA - fetchedB;
+    return 0;
+  }
+
+  function sameSnapshot(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return a.year === b.year &&
+      (a.sha || '') === (b.sha || '') &&
+      (a.correctionRevision || '') === (b.correctionRevision || '') &&
+      Number(a.correctedCount || 0) === Number(b.correctedCount || 0) &&
+      (a.rows?.length || 0) === (b.rows?.length || 0);
+  }
+
+  function pickSnapshot(cached, seed) {
+    return compareSnapshots(cached, seed) > 0 ? cached : seed;
+  }
+
   function toDataset(snapshot) {
     return {
-      version: 'JCR ' + (snapshot.year + 1) + ' 版 · ' + snapshot.year + ' 年指标',
+      version: versionText(snapshot),
       source: mirror,
       rows: snapshot.rows.map(([name, issns, value, corrected]) => ({
         name, issns, kind: 'journal', label: 'IF ' + value + '（' + snapshot.year + '）',
@@ -118,5 +160,8 @@
     };
   }
 
-  globalThis.ScholarJif = { correctionIndex, githubRaw, githubTree, latestFile, makeSnapshot, storageKey, toDataset };
+  globalThis.ScholarJif = {
+    compareSnapshots, correctionIndex, githubRaw, githubTree, latestFile,
+    makeSnapshot, pickSnapshot, sameSnapshot, storageKey, toDataset, toPlainText, versionText,
+  };
 })();

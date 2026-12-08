@@ -127,3 +127,116 @@ test('ambiguous aliases require independent identifying metadata', () => {
   assert.deepEqual(labels({ venue: '2023 42nd Chinese Control Conference (CCC)' }), []);
   assert.deepEqual(labels({ venue: 'CCC', type: 'conference' }), ['CCF B']);
 });
+
+test('every deduplicated CCF row (677 total) resolves back to itself, including merged cross-listed journals', () => {
+  assert.equal(ScholarRankCatalog.ccf.rows.length, 677);
+  for (const raw of ScholarRankCatalog.ccf.rows) {
+    const row = ScholarRanks.inflateRow(ScholarRankCatalog.ccf, raw);
+    const matches = resolve({ venue: row.name, type: row.kind, issns: row.issns })
+      .filter((entry) => entry.id === 'ccf');
+    assert.equal(matches.length, 1, `Expected 1 CCF match for ${row.name}, got ${matches.length}`);
+    assert.equal(matches[0].name, row.name);
+    assert.equal(matches[0].text, row.label);
+  }
+
+  for (const [alias, expectedLabel, expectedFieldParts] of [
+    ['TOMM', 'CCF B', ['计算机网络', '计算机图形学与多媒体']],
+    ['DKE', 'CCF B', ['数据库/数据挖掘/内容检索', '人工智能']],
+    ['IPL', 'CCF C', ['数据库/数据挖掘/内容检索', '计算机科学理论']],
+    ['IJIS', 'CCF C', ['数据库/数据挖掘/内容检索', '人工智能']],
+  ]) {
+    const ccf = resolve({ venue: alias, type: 'journal' }).filter((entry) => entry.id === 'ccf');
+    assert.equal(ccf.length, 1, `Expected cross-listed ${alias} to resolve`);
+    assert.equal(ccf[0].text, expectedLabel);
+    for (const part of expectedFieldParts) assert.ok(ccf[0].field.includes(part));
+  }
+});
+
+test('all 8 CCF journals with & vs and titles have restored ISSNs matching CAS', () => {
+  const restored = [
+    ['Information Processing and Management', '0306-4573'],
+    ['Computer Speech & Language', '0885-2308'],
+    ['Software: Practice and Experience', '0038-0644'],
+    ['Mobile Networks and Applications', '1383-469X'],
+    ['Concurrency and Computation: Practice and Experience', '1532-0626'],
+    ['Software Testing, Verification and Reliability', '0960-0833'],
+    ['Computer animation & virtual worlds', '1546-4261'],
+    ['Journal of Experimental and Theoretical Artificial Intelligence', '0952-813X'],
+  ];
+  for (const [title, issn] of restored) {
+    const byIssn = resolve({ type: 'journal', issns: [issn] });
+    assert.ok(byIssn.some((entry) => entry.id === 'ccf'), `Expected CCF ISSN match for ${title} (${issn})`);
+    assert.ok(byIssn.some((entry) => entry.id === 'cas'), `Expected CAS ISSN match for ${title} (${issn})`);
+  }
+});
+
+test('real-world conference phrasings, word ordinals, parentheticals, publisher prefixes, and standalone workshops', () => {
+  const cases = [
+    ['Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)', 'CCF A'],
+    ['IEEE/CVF International Conference on Computer Vision', 'CCF A'],
+    ['Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)', 'CCF A'],
+    ['The Twelfth International Conference on Learning Representations', 'CCF A'],
+    ['33rd USENIX Security Symposium (USENIX Security 24)', 'CCF A'],
+    ['18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24)', 'CCF A'],
+    ['2024 IEEE/ACM 46th International Conference on Software Engineering (ICSE)', 'CCF A'],
+    ['Proceedings of the IEEE/ACM 46th International Conference on Software Engineering', 'CCF A'],
+    ['Proceedings of the 2024 CHI Conference on Human Factors in Computing Systems', 'CCF A'],
+    ['Proceedings of the 2024 on ACM SIGSAC Conference on Computer and Communications Security', 'CCF A'],
+    ['Proceedings of the 2024 ACM SIGSAC Conference on Computer and Communications Security', 'CCF A'],
+    ['Proceedings of the ACM SIGCOMM 2024 Conference', 'CCF A'],
+    ['Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering', 'CCF A'],
+    ['Proceedings of the 22nd ACM Workshop on Hot Topics in Networks', 'CCF C'],
+  ];
+  for (const [venue, expected] of cases) {
+    assert.deepEqual(labels({ venue, type: 'conference' }), [expected], `Failed on: ${venue}`);
+  }
+
+  // Non-main tracks remain rejected even with parentheticals or standalone workshop base names.
+  assert.deepEqual(labels({
+    venue: 'Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers)',
+    type: 'conference',
+  }), []);
+  assert.deepEqual(labels({
+    venue: 'Proceedings of the 22nd ACM Workshop on Hot Topics in Networks Posters',
+    type: 'conference',
+  }), []);
+});
+
+test('Scholar profile venue supports multi-letter e-locators, volume-only citations, and Surname, Initials safely', () => {
+  assert.equal(ScholarRanks.scholarProfileVenue('Science 380 (6640), eadf1234'), 'Science');
+  assert.equal(ScholarRanks.scholarProfileVenue('Science 380 (6640), eadf1234 …'), 'Science');
+  assert.deepEqual(labels({ venue: ScholarRanks.scholarProfileVenue('Science 380 (6640), eadf1234') }), ['中科院 1 区']);
+
+  assert.equal(
+    ScholarRanks.scholarProfileVenue('Advances in Neural Information Processing Systems 36'),
+    'Advances in Neural Information Processing Systems',
+  );
+  assert.deepEqual(
+    labels({ venue: ScholarRanks.scholarProfileVenue('Advances in Neural Information Processing Systems 36') }),
+    ['CCF A'],
+  );
+
+  // "Surname, Initials" author formatting matches verified publication records.
+  const kddSurnameFirst = ScholarRanks.scholarProfileRecord({
+    title: 'Dynamic neural dowker network: Approximating persistent homology in dynamic directed graphs',
+    authors: 'Li, H.; Jiang, H.',
+    year: '2024',
+    source: 'Proceedings of the 30th ACM SIGKDD Conference on Knowledge Discovery and …',
+  });
+  assert.equal(kddSurnameFirst.doi, '10.1145/3637528.3671980');
+
+  // Guard when globalThis.ScholarRankPublications is undefined.
+  const savedPubs = globalThis.ScholarRankPublications;
+  try {
+    globalThis.ScholarRankPublications = undefined;
+    const fallback = ScholarRanks.scholarProfileRecord({
+      title: 'Some Paper',
+      authors: undefined,
+      year: '2024',
+      source: 'Proceedings of the 30th ACM SIGKDD Conference on Knowledge Discovery and …',
+    });
+    assert.equal(fallback.doi, undefined);
+  } finally {
+    globalThis.ScholarRankPublications = savedPubs;
+  }
+});

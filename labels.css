@@ -9,6 +9,9 @@
   vertical-align: baseline;
   font: inherit;
   font-size: 14px;
+  font-style: normal;
+  text-transform: none;
+  letter-spacing: normal;
   line-height: 1.45;
 }
 .scholar-ranks--article { display: flex; margin: .4rem 0 .65rem; }
@@ -20,6 +23,8 @@
   background: #c1d5ff;
   color: #000 !important;
   font: inherit;
+  font-style: normal;
+  text-transform: none;
   font-weight: 700 !important;
   text-decoration: none;
   overflow-wrap: anywhere;

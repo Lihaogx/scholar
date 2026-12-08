@@ -3,11 +3,29 @@
   if (globalThis.ScholarRankPage) return;
 
   const resolve = ScholarRanks.createResolver(ScholarRankCatalog);
-  let resolveJif = ScholarRanks.createResolver({ jif: ScholarJif.toDataset(ScholarJifSnapshot) });
+  let activeJif = ScholarJifSnapshot;
+  let resolveJif = ScholarRanks.createResolver({ jif: ScholarJif.toDataset(activeJif) });
   const host = location.hostname;
-  const text = (element) => element?.textContent.trim() || '';
   const meta = (name) => document.querySelector('meta[name="' + name + '" i]')?.content.trim() || '';
   const venues = new Map();
+
+  function text(element) {
+    if (!element) return '';
+    if (!element.querySelector?.('[data-scholar-ranks]')) return element.textContent.trim();
+    let output = '';
+    const collect = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) output += child.nodeValue || '';
+        else if (child.nodeType === 1 && !child.hasAttribute('data-scholar-ranks')) collect(child);
+      }
+    };
+    collect(element);
+    return output.trim();
+  }
+
+  function pathnameOf(href) {
+    try { return new URL(href, location.href).pathname; } catch { return ''; }
+  }
 
   function buildBadge(label) {
     const badge = document.createElement('a');
@@ -45,9 +63,15 @@
   function resolveLabels(record) {
     const labels = resolve(record);
     if (record.type === 'conference' || labels.some((label) => label.kind === 'conference')) return labels;
-    const journal = labels.find((label) => ['cas', 'ccf'].includes(label.id));
+    const journalLabels = labels.filter((label) => ['cas', 'ccf', 'cscd'].includes(label.id));
+    const journal = journalLabels.find((label) => label.id === 'cas') || journalLabels[0];
     const impact = resolveJif(record);
-    if (!impact.length && journal) impact.push(...resolveJif({ ...record, venue: journal.name, type: 'journal' }));
+    if (!impact.length && journal) {
+      const issns = record.issns?.length
+        ? record.issns
+        : [...new Set(journalLabels.flatMap((entry) => entry.issns || []))];
+      impact.push(...resolveJif({ ...record, venue: journal.name, type: 'journal', issns }));
+    }
     return [...labels, ...impact];
   }
 
@@ -61,7 +85,8 @@
       const parts = text(byline).split(/\s+[-–—]\s+/);
       let venue = parts[1]?.replace(/,\s*(?:19|20)\d{2}\s*$/, '').trim();
       const title = card.querySelector('.gs_rt');
-      const primaryLink = title?.querySelector('a');
+      const primaryLink = [...(title?.querySelectorAll('a') || [])]
+        .find((candidate) => !candidate.closest('[data-scholar-ranks]'));
       const href = primaryLink?.href || '';
       const cvf = href.match(/^https?:\/\/(?:openaccess\.thecvf\.com|(?:www\.)?cv-foundation\.org)\/(?:openaccess\/)?content[_/](CVPR|ICCV|ECCV)(W?)[_-]?(?:19|20)\d{2}(W|[_-]workshops?)?\//i);
       const workshop = cvf && (cvf[2] || cvf[3]);
@@ -131,7 +156,7 @@
 
   function cnkiResults() {
     for (const source of document.querySelectorAll('table.result-table-list td.source, table.result-table td.source, .result-table-list .source')) {
-      const links = [...source.querySelectorAll('a')];
+      const links = [...source.querySelectorAll('a')].filter((candidate) => !candidate.closest('[data-scholar-ranks]'));
       const link = links.find((candidate) => text(candidate));
       const venue = (text(link) || text(source)).replace(/^《(.+)》$/, '$1');
       const title = source.closest('tr')?.querySelector('td.name a.fz14, td.name a[href]');
@@ -141,11 +166,12 @@
 
   function publisherResults() {
     if (host === 'www.sciencedirect.com' && location.pathname === '/search') {
-      for (const source of document.querySelectorAll('a[href*="/science/journal/"]')) {
-        const issn = new URL(source.href).pathname.match(/^\/science\/journal\/(\d{7}[\dX])(?:\/|$)/i)?.[1];
-        const result = source.closest('[data-testid="result-item"], li');
-        const title = result?.querySelector('h2 a, h3 a') ||
-          result?.querySelector('a[href*="/science/article/"]');
+      for (const result of document.querySelectorAll('[data-testid="result-item"], .ResultItem, ol.search-result-wrapper > li')) {
+        const source = result.querySelector('a[href*="/science/journal/"]');
+        if (!source) continue;
+        const issn = pathnameOf(source.href).match(/^\/science\/journal\/(\d{7}[\dX])(?:\/|$)/i)?.[1];
+        const title = result.querySelector('h2 a, h3 a') ||
+          result.querySelector('a[href*="/science/article/"]');
         label(title || source, { venue: text(source), type: 'journal', issns: issn ? [issn] : [] });
       }
     }
@@ -217,11 +243,11 @@
         journal = text(document.querySelector('a[href*="/xpl/RecentIssue.jsp"], a[href*="/xpl/mostRecentIssue.jsp"]'));
       }
     }
-    const acmArticle = host === 'dl.acm.org' && /^\/doi\/(?:abs\/|full\/)?10\./.test(location.pathname);
+    const acmArticle = host === 'dl.acm.org' && /^\/doi\/(?:abs\/|full\/|epdf\/|pdf\/)?10\./.test(location.pathname);
     if (acmArticle) {
-      const parentDoi = location.pathname.match(/(10\.\d+\/[a-z\d]+)\.[a-z\d]+\/?$/i)?.[1];
+      const parentDoi = location.pathname.match(/(10\.\d+\/[a-z\d_-]+)\.[a-z\d_-]+\/?$/i)?.[1];
       const proceedingsLink = parentDoi && [...document.querySelectorAll('a[href*="/doi/proceedings/"]')]
-        .find((link) => new URL(link.href).pathname === '/doi/proceedings/' + parentDoi);
+        .find((link) => pathnameOf(link.href) === '/doi/proceedings/' + parentDoi);
       const proceedings = (proceedingsLink && text(proceedingsLink).match(/\bProceedings\s+of\b.+/i)?.[0]) ||
         document.title.split(/\s*\|\s*/).slice(1).find((entry) => /^proceedings\s+of\b/i.test(entry));
       if (proceedings) {
@@ -232,17 +258,23 @@
     const tandfArticle = /(?:^|\.)tandfonline\.com$/.test(host) && /^\/doi\/(?:abs\/|full\/)?10\./.test(location.pathname);
     if (tandfArticle) {
       const journalLink = [...document.querySelectorAll('a[href*="/journals/"]')]
-        .find((link) => /^\/journals\/[^/]+\/?$/.test(new URL(link.href).pathname) && /[\p{L}]{3}/u.test(text(link)));
+        .find((link) => /^\/journals\/[^/]+\/?$/.test(pathnameOf(link.href)) && /[\p{L}]{3}/u.test(text(link)));
       if (journalLink) journal = text(journalLink).replace(/[\uE000-\uF8FF]+/g, '').trim();
     }
-    if (!journal && !conference && /(?:^|\.)cnki\.net$/.test(host)) {
+    const cnkiHost = /(?:^|\.)cnki\.net$/.test(host);
+    const cnkiArticle = cnkiHost && (
+      /\/kcms2?\/article\/abstract/i.test(location.pathname) ||
+      /\/portal\/journal\/portal\/client\/paper\//i.test(location.pathname) ||
+      Boolean(document.querySelector('.paperDetail .paperDetail_tt, .wx-tit h1'))
+    );
+    if (!journal && !conference && cnkiArticle) {
       journal = text(document.querySelector('.top-tip a[href*="Navi"], .top-tip a[href*="journal"], .wx-tit .source a'));
       if (!journal && /\/portal\/journal\/portal\/client\/paper\//.test(location.pathname)) {
         journal = text(document.querySelector('h1.journaltitle'));
       }
     }
-    const siteDetail = acmArticle || tandfArticle || (host === 'ieeexplore.ieee.org' && /\/document\/\d+/.test(location.pathname)) ||
-      /(?:^|\.)cnki\.net$/.test(host);
+    const siteDetail = acmArticle || tandfArticle ||
+      (host === 'ieeexplore.ieee.org' && /\/document\/\d+/.test(location.pathname)) || cnkiArticle;
     if (!title && !siteDetail) return { records: [] };
 
     const track = [conference, meta('citation_conference'), meta('citation_conference_proceedings'),
@@ -262,7 +294,12 @@
       ScholarRanks.normalize(text(candidate)) === ScholarRanks.normalize(title));
     const heading = mainTitle || matchingTitle || document.querySelector('main h1:not(.journaltitle), article h1') || headings[0];
     if (!heading || !records.length) return 0;
-    const labels = records.flatMap(resolveLabels);
+    const seen = new Set();
+    const labels = records.flatMap(resolveLabels).filter((entry) => {
+      if (seen.has(entry.id)) return false;
+      seen.add(entry.id);
+      return true;
+    });
     render(heading, labels, 'article');
     return labels.length;
   }
@@ -283,25 +320,49 @@
     return { count: article(), inline: document.querySelectorAll('[data-scholar-ranks]').length };
   }
 
-  globalThis.ScholarRankPage = { scan };
   function applyJif(snapshot = ScholarJifSnapshot) {
-    const current = snapshot.year >= ScholarJifSnapshot.year ? snapshot : ScholarJifSnapshot;
-    resolveJif = ScholarRanks.createResolver({ jif: ScholarJif.toDataset(current) });
+    const next = ScholarJif.pickSnapshot(snapshot, ScholarJifSnapshot);
+    if (ScholarJif.sameSnapshot(next, activeJif)) return false;
+    activeJif = next;
+    resolveJif = ScholarRanks.createResolver({ jif: ScholarJif.toDataset(activeJif) });
     scan();
+    return true;
   }
+
+  function isIgnoredNode(node) {
+    if (node?.nodeType === 1) {
+      if (node.hasAttribute?.('data-scholar-ranks') || node.closest?.('[data-scholar-ranks]')) return true;
+      if (['SCRIPT', 'STYLE', 'LINK', 'NOSCRIPT', 'META'].includes(node.tagName)) return true;
+    }
+    return false;
+  }
+
+  function isRelevantMutation(change) {
+    if (change.target?.nodeType === 1 && change.target.closest?.('[data-scholar-ranks]')) return false;
+    if (change.type === 'characterData') {
+      return !change.target?.parentElement?.closest?.('[data-scholar-ranks]');
+    }
+    return [...(change.addedNodes || []), ...(change.removedNodes || [])].some((node) => !isIgnoredNode(node));
+  }
+
+  globalThis.ScholarRankPage = { scan, resolveLabels, applyJif };
   chrome.storage.local.get(ScholarJif.storageKey).then((saved) => {
-    if (saved[ScholarJif.storageKey]) applyJif(saved[ScholarJif.storageKey]);
+    if (saved?.[ScholarJif.storageKey]) applyJif(saved[ScholarJif.storageKey]);
   }).catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[ScholarJif.storageKey]) applyJif(changes[ScholarJif.storageKey].newValue);
   });
   scan();
+
   let pending;
-  new MutationObserver((changes) => {
-    if (changes.every((change) => [...change.addedNodes].every((node) =>
-      node.nodeType === Node.ELEMENT_NODE && node.hasAttribute('data-scholar-ranks')) &&
-      !change.removedNodes.length && change.type !== 'characterData')) return;
-    clearTimeout(pending);
-    pending = setTimeout(scan, 180);
-  }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  const startObserver = () => {
+    if (!document.body || typeof MutationObserver !== 'function') return;
+    new MutationObserver((changes) => {
+      if (!changes.some(isRelevantMutation)) return;
+      clearTimeout(pending);
+      pending = setTimeout(scan, 180);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  };
+  if (document.body) startObserver();
+  else document.addEventListener?.('DOMContentLoaded', startObserver, { once: true });
 })();

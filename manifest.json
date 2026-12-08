@@ -4,6 +4,11 @@
   "version": "0.2.4",
   "description": "在论文标题旁显示中科院分区、CCF、影响因子与中文核心目录。",
   "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://journalcitationreports.zendesk.com/*"
+  ],
   "background": { "service_worker": "background.js" },
   "icons": {
     "16": "icons/icon-16.png", "32": "icons/icon-32.png",
@@ -20,6 +25,9 @@
         "https://scholar.google.com/*", "https://scholar.google.com.hk/*",
         "https://scholar.google.co.uk/*", "https://scholar.google.co.jp/*",
         "https://scholar.google.com.sg/*", "https://scholar.google.com.au/*",
+        "https://scholar.google.de/*", "https://scholar.google.fr/*",
+        "https://scholar.google.ca/*", "https://scholar.google.com.tw/*",
+        "https://scholar.google.co.kr/*", "https://scholar.google.co.in/*",
         "https://dblp.org/*", "https://dblp.uni-trier.de/*",
         "https://ieeexplore.ieee.org/*", "https://www.sciencedirect.com/*",
         "https://*.cnki.net/*", "https://dl.acm.org/*",
